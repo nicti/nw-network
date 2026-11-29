@@ -565,6 +565,11 @@ impl Float16Marshaler {
     /// Encoded size of a bounded float.
     pub const MARSHAL_SIZE: usize = 2;
 
+    /// A hundredth of a bucket: more than the `f32` error of encoding a
+    /// decoded value (every bucket of [-100, 1000], [-100, 2000] and [-1, 1]
+    /// is idempotent from a thousandth to well past this).
+    const EDGE_NUDGE: f32 = 0.01;
+
     /// Build a bounded-float codec for the inclusive range
     /// `[range_min, range_max]`.
     #[must_use]
@@ -582,12 +587,20 @@ impl Float16Marshaler {
     /// Encode a bounded float as a clamped `u16` bucket.
     ///
     /// Values are normalized into `[0.0, 1.0]`, clamped, multiplied by
-    /// `u16::MAX`, and rounded to the nearest bucket, so a decoded value is
-    /// within half a bucket of the input rather than up to a whole bucket
-    /// below it. The decoder is unchanged.
+    /// `u16::MAX`, and truncated to the bucket below, as the game's own
+    /// `Float16Marshaler::Marshal` does (`cvttss2si` of the clamped,
+    /// non-negative scaled value), so a decoded value is up to a whole bucket
+    /// below the input and above it by at most the nudge below (0.17 mm on a
+    /// 1100 m range). The decoder is unchanged.
+    ///
+    /// The scaled value is nudged up by [`Self::EDGE_NUDGE`] of a bucket
+    /// before it is cut, so a value the decoder produced encodes back to its
+    /// own bucket: in `f32`, the decoded edge of a bucket can sit a hair
+    /// below it, and plain truncation then drops 3 to 8 percent of the
+    /// buckets by one on every re-encode of a decoded value.
     pub fn marshal(&self, wb: &mut WriteBuffer, value: f32) {
         let normalized = ((value - self.min) / self.range).clamp(0.0, 1.0);
-        let q = f32_to_u16((normalized * f32::from(u16::MAX)).round());
+        let q = f32_to_u16((normalized * f32::from(u16::MAX) + Self::EDGE_NUDGE).trunc());
         q.marshal(wb);
     }
 
@@ -1031,27 +1044,52 @@ mod tests {
     use crate::serialize::buffer::CARRIER_ENDIAN;
 
     #[test]
-    fn float16_marshaler_rounds_to_the_nearest_bucket() {
+    fn float16_marshaler_truncates_to_the_bucket_below() {
         let codec = Float16Marshaler::new(-100.0, 1000.0);
-        let half_bucket = 1100.0 / f32::from(u16::MAX) / 2.0;
+        let bucket = 1100.0 / f32::from(u16::MAX);
+        let encode = |value: f32| {
+            let mut wb = WriteBuffer::new(CARRIER_ENDIAN);
+            codec.marshal(&mut wb, value);
+            u16::unmarshal(&mut ReadBuffer::new(CARRIER_ENDIAN, &wb.into_vec())).unwrap()
+        };
+        // 0.75 of the way up bucket 3000: rounding would give 3001.
+        let z = -100.0 + (3000.75_f32) * bucket;
+        assert_eq!(encode(z), 3000);
+        // A value on a bucket's lower edge stays in it.
+        assert_eq!(encode(-100.0 + 3000.0 * bucket + 1e-4), 3000);
+        // Out of range clamps to the end buckets.
+        assert_eq!(encode(-500.0), 0);
+        assert_eq!(encode(5000.0), u16::MAX);
+        // A decoded value encodes back to its own bucket, in every range
+        // the marshaler serves.
+        for (lo, hi) in [(-100.0, 1000.0), (-100.0, 2000.0), (-1.0, 1.0)] {
+            let codec = Float16Marshaler::new(lo, hi);
+            for q in 0..=u16::MAX {
+                let mut wb = WriteBuffer::new(CARRIER_ENDIAN);
+                q.marshal(&mut wb);
+                let v = codec
+                    .unmarshal(&mut ReadBuffer::new(CARRIER_ENDIAN, &wb.into_vec()))
+                    .unwrap();
+                let mut wb = WriteBuffer::new(CARRIER_ENDIAN);
+                codec.marshal(&mut wb, v);
+                let again = u16::unmarshal(&mut ReadBuffer::new(CARRIER_ENDIAN, &wb.into_vec()));
+                assert_eq!(again.unwrap(), q, "{lo}..{hi}: bucket {q}");
+            }
+        }
+        // Decoded, a value is under a bucket below the input and above it by no
+        // more than the nudge.
         let n = 5000;
-        let (mut sum, mut worst) = (0.0_f64, 0.0_f32);
         for i in 0..n {
             #[expect(clippy::cast_precision_loss, reason = "small test index")]
             let value = 40.0 + 30.0 * (i as f32) / (n as f32);
             let mut wb = WriteBuffer::new(CARRIER_ENDIAN);
             codec.marshal(&mut wb, value);
-            let bytes = wb.into_vec();
             let decoded = codec
-                .unmarshal(&mut ReadBuffer::new(CARRIER_ENDIAN, &bytes))
+                .unmarshal(&mut ReadBuffer::new(CARRIER_ENDIAN, &wb.into_vec()))
                 .unwrap();
-            let error = decoded - value;
-            sum += f64::from(error);
-            worst = worst.max(error.abs());
+            let error = value - decoded;
+            assert!(error >= -3e-4 && error < bucket + 1e-4, "{value}: {error}");
         }
-        assert!(worst <= half_bucket + 1e-4, "worst {worst} > {half_bucket}");
-        let mean = sum / f64::from(n);
-        assert!(mean.abs() < f64::from(half_bucket) / 10.0, "mean {mean}");
     }
 
     #[test]
