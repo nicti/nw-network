@@ -797,9 +797,9 @@ mod tests {
     }
 
     #[test]
-    fn a_position_is_anchored_at_the_nearest_place_and_stepped_to_the_one_below() {
+    fn a_position_is_anchored_and_stepped_to_the_place_below() {
         let q = 2.0;
-        let half_bucket = 1100.0 / f32::from(u16::MAX) / 2.0;
+        let bucket = 1100.0 / f32::from(u16::MAX);
         let step = 2.0 * q / 255.0;
         let (mut anchored, mut stepped) = ((0.0_f64, 0.0_f32), (0.0_f64, 0.0_f32));
         let n = 500;
@@ -810,8 +810,9 @@ mod tests {
             let mut handler = AlcWorldPositionHandler::default();
             handler.set_value(at, q);
             let error = as_received(&handler).z - at.z;
+            assert!(error <= 3e-4, "anchored above: {error}");
             anchored.0 += f64::from(error);
-            anchored.1 = anchored.1.max(error.abs());
+            anchored.1 = anchored.1.max(-error);
             let next = at + Vec3::new(0.31 * t, -0.27, 0.13 + 0.5 * t);
             handler.set_value(next, q);
             assert!(
@@ -826,15 +827,11 @@ mod tests {
             stepped.0 += f64::from(error.z);
             stepped.1 = stepped.1.max((-error).max_element());
         }
-        assert!(
-            anchored.1 <= half_bucket + 1e-4,
-            "anchored worst {}",
-            anchored.1
-        );
+        assert!(anchored.1 <= bucket + 1e-4, "anchored worst {}", anchored.1);
         assert!(stepped.1 <= step + 1e-4, "stepped worst {}", stepped.1);
         let n = f64::from(n);
         assert!(
-            (anchored.0 / n).abs() < 2e-3,
+            (anchored.0 / n + f64::from(bucket) / 2.0).abs() < 2e-3,
             "anchored mean {}",
             anchored.0 / n
         );
