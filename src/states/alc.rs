@@ -26,7 +26,7 @@ use crate::serialize::{
     FloatTimerDeltaReplicatedField, HalfF32Marshaler, MarshalerError,
     PackedNormalizedVec3Marshaller, PackedPositionMarshaller, QuantizedRelativePosition,
     QuatSmallestThreeQuantized, ReadBuffer, ReplicatedFieldHandler, ReplicatedFieldHandlerBase,
-    VlqU32, WriteBuffer, quantize_relative_step, unquantize_with_range, wire_round_trip,
+    VlqU32, WriteBuffer, quantize_relative_step, unquantize_with_range,
 };
 
 /// Maximum number of scoped action entries encoded by the action-list blobs.
@@ -103,10 +103,12 @@ impl AlcWorldPositionHandler {
     }
 
     /// Sets the position: a step from the anchor when one fits, else a new
-    /// anchor. The step is taken from the anchor as the receiver decodes it
-    /// (its height is a 16-bit bucket) and truncated, as the live server
-    /// encodes it ([`crate::serialize::quantize_with_range`]), so the
-    /// decoded position is up to one step below `value` in each axis.
+    /// anchor. The step is taken from the anchor as set, unquantised (not
+    /// as the receiver decodes it, its height a 16-bit bucket), and
+    /// truncated, as the live server encodes it
+    /// ([`crate::serialize::quantize_with_range`]). The decoded position is
+    /// therefore below `value` by the step's truncation and by the anchor's
+    /// own quantization error.
     pub fn set_value(&mut self, value: Vec3, quantization: f32) {
         let step = self
             .absolute_portion
@@ -116,10 +118,7 @@ impl AlcWorldPositionHandler {
                 self.absolute_portion.is_field_valid()
                     && self.quantization.value().copied() == Some(quantization)
             })
-            .and_then(|anchor| {
-                let decoded = wire_round_trip::<Vec3, AlcPackedPositionMarshaller>(&anchor);
-                quantize_relative_step(decoded, value, quantization)
-            });
+            .and_then(|anchor| quantize_relative_step(anchor, value, quantization));
         let Some(step) = step else {
             self.absolute_portion.set_value(value);
             self.quantized_relative_portion
@@ -771,6 +770,7 @@ impl Unmarshal for ALCReplicatedState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::serialize::wire_round_trip;
 
     /// The position as the receiver reads it: the anchor through its codec,
     /// plus the decoded step.
@@ -828,7 +828,13 @@ mod tests {
             stepped.1 = stepped.1.max((-error).max_element());
         }
         assert!(anchored.1 <= bucket + 1e-4, "anchored worst {}", anchored.1);
-        assert!(stepped.1 <= step + 1e-4, "stepped worst {}", stepped.1);
+        // A step is taken from the unquantised anchor, so the anchor's own
+        // height error adds to the step's truncation.
+        assert!(
+            stepped.1 <= step + bucket + 1e-4,
+            "stepped worst {}",
+            stepped.1
+        );
         let n = f64::from(n);
         assert!(
             (anchored.0 / n + f64::from(bucket) / 2.0).abs() < 2e-3,
@@ -836,9 +842,32 @@ mod tests {
             anchored.0 / n
         );
         assert!(
-            (stepped.0 / n + f64::from(step) / 2.0).abs() < 2e-3,
+            (stepped.0 / n + f64::from(step + bucket) / 2.0).abs() < 2e-3,
             "stepped mean {}",
             stepped.0 / n
+        );
+    }
+
+    #[test]
+    fn a_step_is_taken_from_the_unquantised_anchor() {
+        let q = 2.0;
+        let mut differs = 0;
+        for i in 0..500_u16 {
+            let at = Vec3::new(8474.5, 2919.5, 55.0 + 0.0173 * f32::from(i));
+            let next = at + Vec3::new(0.31, -0.27, 0.13);
+            let mut handler = AlcWorldPositionHandler::default();
+            handler.set_value(at, q);
+            handler.set_value(next, q);
+            let step = handler.quantized_relative_portion.value().copied();
+            assert_eq!(step, quantize_relative_step(at, next, q), "at {at}");
+            let decoded = wire_round_trip::<Vec3, AlcPackedPositionMarshaller>(&at);
+            differs += usize::from(step != quantize_relative_step(decoded, next, q));
+        }
+        // The anchor's own height error moves the step in some of them, or
+        // this would hold of the old rule as well.
+        assert!(
+            differs > 50,
+            "only {differs} steps differ from the decoded rule"
         );
     }
 
