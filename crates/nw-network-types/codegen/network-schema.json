@@ -655232,6 +655232,41 @@
           "group": null,
           "handlerOffset": null,
           "handlerExpression": null,
+          "nativeType": "u8",
+          "storageExpression": null,
+          "storageBase": null,
+          "storageBaseOffset": null,
+          "storageOffset": null,
+          "wireShape": "u8",
+          "wireShapeRaw": "u8",
+          "wireLayout": "u8",
+          "wireLayoutSource": "capture-measured-layout",
+          "wireShapeSource": "capture-measured-layout",
+          "unmarshalEvidence": {
+            "callsite": null,
+            "targetName": null,
+            "targetKind": null,
+            "evidenceSource": null
+          },
+          "callsite": "NewWorld+0x3599730",
+          "confidence": "high",
+          "evidence": [
+            {
+              "kind": "message-marshal",
+              "source": "sender-call-arguments",
+              "address": "NewWorld+0x3599730",
+              "detail": "field_2",
+              "confidence": "high"
+            }
+          ]
+        },
+        {
+          "index": 3,
+          "name": "field_3",
+          "nameAddress": null,
+          "group": null,
+          "handlerOffset": null,
+          "handlerExpression": null,
           "nativeType": "AZ::Vector3",
           "storageExpression": "param_3 + 0x30",
           "storageBase": "param_3",
@@ -655255,7 +655290,7 @@
               "kind": "message-unmarshal",
               "source": "message-unmarshal-call-frame-output-member",
               "address": "NewWorld+0x354c1db",
-              "detail": "field_2",
+              "detail": "field_3",
               "confidence": "high"
             }
           ]
