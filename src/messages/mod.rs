@@ -11,6 +11,8 @@ mod cutscene;
 #[cfg(test)]
 mod entitlement;
 #[cfg(test)]
+mod fast_travel;
+#[cfg(test)]
 mod guilds;
 #[cfg(test)]
 mod objectives;

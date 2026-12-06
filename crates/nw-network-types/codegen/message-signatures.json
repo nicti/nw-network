@@ -7603,6 +7603,40 @@
           "wireShape": "vec<composite<fixed-bytes-16,string,string,u8,composite<u16,composite<f32,f32,f32,f32>,u16,composite<f32,f32,f32,f32>>,u32,u32,u32,f32,string>>"
         }
       ]
+    },
+    {
+      "typeId": "5C098A35-4878-404B-920E-EC48E095E81C",
+      "typeIndex": 3713,
+      "name": "Javelin::ClientMessages::PlayerHousingComponentServerFacet_ClientRequestFastTravelTerritoryLandmark",
+      "rustName": "PlayerHousingComponentServerFacetClientRequestFastTravelTerritoryLandmark",
+      "source": "native-sender-listing-and-capture-layout",
+      "fields": [
+        {
+          "index": 0,
+          "name": "ActorRequestId",
+          "nativeType": "Javelin::ClientMessages::ActorRequestId",
+          "rustType": "::nw_network::ActorRequestId",
+          "wireShape": "composite<u64,u64>"
+        },
+        {
+          "index": 1,
+          "name": "LandmarkId",
+          "nativeType": "u16",
+          "wireShape": "u16"
+        },
+        {
+          "index": 2,
+          "name": "TravelKind",
+          "nativeType": "u8",
+          "wireShape": "u8"
+        },
+        {
+          "index": 3,
+          "name": "Destination",
+          "nativeType": "AZ::Vector3",
+          "wireShape": "vec3"
+        }
+      ]
     }
   ]
 }
